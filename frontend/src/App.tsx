@@ -1,35 +1,41 @@
-import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from '/vite.svg'
-import './App.css'
+import { Link, NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { NewOrderPage } from './pages/NewOrderPage';
+import { OrderDetailPage } from './pages/OrderDetailPage';
+import { OrdersPage } from './pages/OrdersPage';
+import { ProductsPage } from './pages/ProductsPage';
 
-function App() {
-  const [count, setCount] = useState(0)
-
+export function App() {
   return (
-    <>
-      <div>
-        <a href="https://vite.dev" target="_blank">
-          <img src={viteLogo} className="logo" alt="Vite logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <h1>Vite + React</h1>
-      <div className="card">
-        <button onClick={() => setCount((count) => count + 1)}>
-          count is {count}
-        </button>
-        <p>
-          Edit <code>src/App.tsx</code> and save to test HMR
-        </p>
-      </div>
-      <p className="read-the-docs">
-        Click on the Vite and React logos to learn more
-      </p>
-    </>
-  )
+    <div className="app-shell">
+      <header className="app-header">
+        <div className="header-inner">
+          <Link to="/orders" className="brand">
+            ACME Orders
+          </Link>
+          <nav className="nav" aria-label="Primary">
+            <NavLink to="/orders" end className="nav-link">
+              Orders
+            </NavLink>
+            <NavLink to="/orders/new" className="nav-link">
+              New Order
+            </NavLink>
+            <NavLink to="/products" className="nav-link">
+              Products
+            </NavLink>
+          </nav>
+        </div>
+      </header>
+      <main className="main-content">
+        <Routes>
+          <Route path="/" element={<Navigate to="/orders" replace />} />
+          <Route path="/orders" element={<OrdersPage />} />
+          <Route path="/orders/new" element={<NewOrderPage />} />
+          <Route path="/orders/:id" element={<OrderDetailPage />} />
+          <Route path="/products" element={<ProductsPage />} />
+        </Routes>
+      </main>
+    </div>
+  );
 }
 
-export default App
+export default App;
