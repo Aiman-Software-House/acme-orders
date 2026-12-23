@@ -18,6 +18,33 @@ services:
       timeout: 5s
       retries: 10
 
+  backend:
+    profiles: ["full"]
+    build:
+      context: ./backend
+    container_name: acme-backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/acme
+      DB_PASSWORD: ${DB_PASSWORD:-acme_dev_password}
+    ports:
+      - "8080:8080"
+
+  frontend:
+    profiles: ["full"]
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: http://localhost:8080/api
+    container_name: acme-frontend
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
 volumes:
   acme-db-data:
     name: acme-db-data

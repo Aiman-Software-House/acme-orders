@@ -1,0 +1,37 @@
+name: SonarCloud Scan
+
+# Disabled for automatic runs until SonarCloud is configured.
+# To enable:
+# 1. Create a project on SonarCloud and update sonar-project.properties.
+# 2. Add the SONAR_TOKEN secret in GitHub repository Settings -> Secrets and variables -> Actions.
+# 3. Uncomment the push / pull_request triggers below if you want automatic scans.
+on:
+  workflow_dispatch:
+  # push:
+  #   branches: [main]
+  # pull_request:
+
+jobs:
+  sonar:
+    name: Sonar Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Compile backend
+        working-directory: backend
+        run: chmod +x mvnw && ./mvnw -B test-compile
+
+      - name: Run SonarCloud Scan
+        uses: SonarSource/sonarqube-scan-action@v5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
