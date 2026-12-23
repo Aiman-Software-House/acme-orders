@@ -1,0 +1,233 @@
+- id: D-001
+  ticket: ACME-2
+  category: bug
+  difficulty: 2
+  files:
+    - acme-orders/backend/src/main/java/com/acme/orders/order/OrderService.java
+  symptom: "Order tax and total are sometimes off by 0.01 to 0.03 MYR compared with exact overall percentage rounding."
+  repro: "POST /api/orders with {\"customerId\":1,\"items\":[{\"productId\":2,\"quantity\":1},{\"productId\":2,\"quantity\":1},{\"productId\":2,\"quantity\":1}]} (product 2 price 7.45 MYR). Exact: subtotal=22.35, tax=round(22.35*0.08)=1.79, total=24.14. Actual: subtotal=22.35, tax=1.80, total=24.15."
+  root_cause: "OrderService.createOrder accumulates subtotal and tax using double arithmetic with per-line Math.round rounding instead of summing exact BigDecimal line amounts and rounding tax once."
+  expected_fix: "Replace double arithmetic and per-line rounding with BigDecimal line summation, multiplying by tax rate once, and scaling subtotal, tax, and total with HALF_UP to 2 decimal places."
+  hints:
+    - "Check how tax is computed when an order has multiple lines with prices ending in .45 or .99."
+    - "Look inside OrderService.createOrder around subtotal and tax calculation."
+    - "Switch from per-line double rounding to summing BigDecimal line amounts first, then multiplying by taxRate and calling setScale(2, RoundingMode.HALF_UP)."
+
+- id: D-002
+  ticket: ACME-3
+  category: bug
+  difficulty: 2
+  files:
+    - acme-orders/backend/src/main/java/com/acme/orders/order/OrderRepository.java
+    - acme-orders/backend/src/main/java/com/acme/orders/order/OrderService.java
+  symptom: "Orders placed between 00:00 and 07:59 MYT appear in the previous day's summary instead of the Malaysian business date."
+  repro: "With dev seed data loaded, GET /api/orders/summary?date=2026-11-01 returns orderCount=2, totalAmount=225.43 instead of including the three early-morning MYT orders stored at 2026-10-31T16:15Z/18:30Z/22:45Z (expected 5 orders, 586.30 MYR). Those 3 land on GET /api/orders/summary?date=2026-10-31 (returns 5 orders, 468.39 MYR)."
+  root_cause: "OrderRepository.findByOrderDate casts created_at AT TIME ZONE 'UTC' to date in native SQL while OrderService.getDailySummary labels the result as Asia/Kuala_Lumpur."
+  expected_fix: "Convert the requested LocalDate in Asia/Kuala_Lumpur into [startOfDay, nextDayStart) UTC Instants and query created_at >= start AND created_at < end (or use AT TIME ZONE 'Asia/Kuala_Lumpur')."
+  hints:
+    - "Compare UTC timestamps in db/dev/V2__seed_dev.sql with Asia/Kuala_Lumpur (+08:00)."
+    - "Inspect OrderService.getDailySummary and OrderRepository.findByOrderDate."
+    - "Query using [date.atStartOfDay(BUSINESS_ZONE).toInstant(), date.plusDays(1).atStartOfDay(BUSINESS_ZONE).toInstant()) instead of casting UTC date."
+
+- id: D-003
+  ticket: ACME-4
+  category: feature-gap
+  difficulty: 2
+  files:
+    - acme-orders/backend/src/main/java/com/acme/orders/order/OrderController.java
+    - acme-orders/backend/src/main/java/com/acme/orders/order/OrderService.java
+  symptom: "GET /api/orders returns every matching order in a single unpaginated JSON array."
+  repro: "GET /api/orders against seeded dev data returns all 60 orders with no page/size parameters or pagination metadata."
+  root_cause: "Intentional feature gap — listOrders returns a flat List<OrderSummaryItemResponse> without Pageable."
+  expected_fix: "Accept Pageable/page/size parameters (with sensible defaults and max page size), return a paged response envelope, and update callers/tests."
+  hints:
+    - "This is not a bug; it is a missing capability."
+    - "Check OrderController.list and OrderService.listOrders."
+    - "Use Spring Data Pageable on orderRepository.findAll(spec, pageable) and return a page DTO (plus optional frontend controls)."
+
+- id: D-004
+  ticket: ACME-5
+  category: debt
+  difficulty: 2
+  files:
+    - acme-orders/backend/src/main/java/com/acme/orders/payment/PaymentService.java
+    - acme-orders/backend/src/main/java/com/acme/orders/payment/FakePaymentGateway.java
+  symptom: "PaymentService has no dedicated unit tests."
+  repro: "Search backend/src/test/java for PaymentServiceTest — none exists."
+  root_cause: "PaymentService was intentionally left without unit tests in Stage 2."
+  expected_fix: "Add PaymentServiceTest covering success path, gateway failure path, amount rounding/normalization, provider reference persistence, and findByOrderId ordering (plus FakePaymentGateway tests for .13 decline rule)."
+  hints:
+    - "Check which service packages have tests under backend/src/test/java."
+    - "PaymentService depends on PaymentRepository, PaymentGateway, and Clock — easy to unit test with mocks/fakes."
+    - "Write PaymentServiceTest verifying SUCCEEDED vs FAILED persistence, HALF_UP scale 2 normalization, and Clock.instant() usage."
+
+- id: D-005
+  ticket: ACME-7
+  category: flaky-test
+  difficulty: 2
+  files:
+    - acme-orders/backend/src/test/java/com/acme/orders/OrderApiTests.java
+  symptom: "CI intermittently fails on OrderApiTests.createdOrderTimestampMatchesRequestWindow roughly 1 in 5 runs."
+  repro: "Run OrderApiTests.createdOrderTimestampMatchesRequestWindow repeatedly. It executes 11 POST /api/orders calls (~200ms total) and asserts latest.createdAt truncated to seconds equals startedAt truncated to seconds; it fails whenever the run crosses a wall-clock second boundary."
+  root_cause: "Test compares wall-clock Instant.now().truncatedTo(ChronoUnit.SECONDS) before a multi-request loop against the server's real system UTC Clock after the loop."
+  expected_fix: "Inject a fixed Clock test bean or assert createdAt is within [startedAt, finishedAt] rather than requiring the same truncated calendar second."
+  hints:
+    - "Look at tests asserting on timestamps using Instant.now()."
+    - "Inspect OrderApiTests.createdOrderTimestampMatchesRequestWindow."
+    - "Check whether createdAt is between startedAt and finishedAt (or mock/fix the Clock bean) instead of comparing truncatedTo(ChronoUnit.SECONDS)."
+
+- id: D-006
+  ticket: ACME-8
+  category: dependency
+  difficulty: 2
+  files:
+    - acme-orders/backend/pom.xml
+    - acme-orders/backend/src/main/java/com/acme/orders/order/OrderService.java
+  symptom: "Dependency scanner / Dependabot flags org.apache.commons:commons-text:1.9 for CVE-2022-42889 (GHSA-599f-7c49-w659, CVSS 9.8)."
+  repro: "Inspect backend/pom.xml: org.apache.commons:commons-text is pinned to 1.9 (affected range 1.5–1.9; fixed in 1.10.0). Code only calls WordUtils.capitalizeFully(detail.status().name()) in OrderService.formatReceipt, NOT StringSubstitutor."
+  root_cause: "Outdated commons-text dependency pinned to 1.9."
+  expected_fix: "Upgrade org.apache.commons:commons-text in backend/pom.xml to 1.10.0 or later (or remove it and format status labels with plain Java) and verify mvnw verify passes."
+  hints:
+    - "Check backend/pom.xml for explicitly pinned non-Boot-managed libraries."
+    - "Look up CVE-2022-42889 / GHSA-599f-7c49-w659 for org.apache.commons:commons-text."
+    - "Bump commons-text from 1.9 to 1.10.0+ (note: only WordUtils.capitalizeFully is used, so the vulnerable StringSubstitutor path is not called)."
+
+- id: D-007
+  ticket: ACME-1
+  category: docs
+  difficulty: 1
+  files:
+    - acme-orders/README.md
+  symptom: "Following README.md from scratch fails to set up JDK 21, calls a nonexistent database script, and lists the wrong Postgres port."
+  repro: "Read acme-orders/README.md: (1) Port Map table lists PostgreSQL host port 5432 instead of 5433; (2) Local Setup step 1 omits copying scripts\\local.ps1.example to scripts\\local.ps1 and setting ACME_JDK21_HOME; (3) Step 2 tells users to run scripts\\start-db.ps1 instead of scripts\\dev-up.ps1."
+  root_cause: "Three stale/incorrect setup instructions in README.md."
+  expected_fix: "Update Port Map to 5433 / jdbc:postgresql://localhost:5433/acme, restore the scripts\\local.ps1 setup instructions before scripts\\env.ps1, and replace scripts\\start-db.ps1 with scripts\\dev-up.ps1."
+  hints:
+    - "Compare README.md line by line with docker-compose.yml and the scripts/ directory."
+    - "Check the Postgres port, JDK 21 config step, and DB startup script filename."
+    - "Fix port 5432 -> 5433, add Copy-Item scripts\\local.ps1.example scripts\\local.ps1, and change start-db.ps1 -> dev-up.ps1."
+
+- id: D-008
+  ticket: ACME-6
+  category: review
+  difficulty: 3
+  files:
+    - acme-orders/backend/src/main/resources/db/migration/V3__add_order_notes.sql
+    - acme-orders/backend/src/main/java/com/acme/orders/order/Order.java
+    - acme-orders/backend/src/main/java/com/acme/orders/order/OrderDtos.java
+    - acme-orders/backend/src/main/java/com/acme/orders/order/OrderService.java
+    - acme-orders/backend/src/main/java/com/acme/orders/order/OrderController.java
+  symptom: "Local branch teammate/order-notes introduces an unsafe database migration, PII logging, and missing input validation."
+  repro: "Run git diff main..teammate/order-notes in acme-orders. (1) V3__add_order_notes.sql adds notes VARCHAR(500) NOT NULL with no DEFAULT, failing on existing rows and breaking older app versions; (2) OrderService.updateNotes logs customer name, email, phone, and free-text notes at INFO level; (3) UpdateOrderNotesRequest has no @Size(max = 500) constraint and controller omits @Valid."
+  root_cause: "Non-backward-compatible Flyway migration, unmasked PII in application logs, and unvalidated request body."
+  expected_fix: "Make notes nullable (or add a safe DEFAULT '' in a compatible expand/contract migration), remove PII (email/phone/name/raw notes) from INFO logs, and add @Valid + @Size(max = 500) on UpdateOrderNotesRequest."
+  hints:
+    - "Run git diff main..teammate/order-notes and inspect the SQL migration and service logging."
+    - "Ask: what happens when V3 runs against a table with existing rows, and what personal data lands in logs?"
+    - "Change V3 to nullable (or add DEFAULT ''), drop email/phone/name/notes from log.info, and add @Valid + @Size(max = 500)."
+
+- id: D-009
+  ticket: reserve
+  category: bug
+  difficulty: 1
+  files:
+    - acme-orders/backend/src/main/java/com/acme/orders/order/OrderService.java
+  symptom: "Fetching a receipt for a customer without a phone number returns HTTP 500."
+  repro: "GET /api/orders/3/receipt (customer 3 Haziq Danial has phone=NULL) returns HTTP 500 due to NullPointerException."
+  root_cause: "OrderService.formatReceipt calls detail.customerPhone().trim() without checking for null."
+  expected_fix: "Check detail.customerPhone() == null || detail.customerPhone().isBlank() before trimming, displaying '-' when absent, and test a null-phone receipt."
+  hints:
+    - "Try GET /api/orders/3/receipt and check the customer's phone column."
+    - "Look at phoneDisplay in OrderService.formatReceipt."
+    - "Add a null check before calling .trim()/.isEmpty() on detail.customerPhone()."
+
+- id: D-010
+  ticket: reserve
+  category: bug
+  difficulty: 2
+  files:
+    - acme-orders/backend/src/main/java/com/acme/orders/order/OrderDtos.java
+    - acme-orders/backend/src/main/java/com/acme/orders/order/OrderService.java
+  symptom: "Creating an order with zero or negative item quantity returns HTTP 500 instead of HTTP 400 validation error."
+  repro: "POST /api/orders with {\"customerId\":1,\"items\":[{\"productId\":1,\"quantity\":0}]} or quantity:-2 returns HTTP 500."
+  root_cause: "OrderItemRequest omits @Min(1), and OrderService.createOrder throws unhandled IllegalArgumentException instead of BadRequestException."
+  expected_fix: "Restore @Min(value = 1, message = \"Quantity must be at least 1\") on OrderItemRequest.quantity and throw BadRequestException (or rely on validation) for invalid quantities; add a test asserting HTTP 400 with field error."
+  hints:
+    - "Compare DTO annotations on OrderItemRequest with ProductDtos."
+    - "Look at what exception OrderService.createOrder throws when quantity <= 0 and whether GlobalExceptionHandler handles it."
+    - "Add @Min(1) to OrderItemRequest.quantity and use BadRequestException instead of IllegalArgumentException."
+
+- id: D-011
+  ticket: reserve
+  category: perf
+  difficulty: 3
+  files:
+    - acme-orders/backend/src/main/java/com/acme/orders/order/OrderService.java
+  symptom: "Listing orders triggers N+1 SQL queries (82 queries for 61 orders with dev seed data)."
+  repro: "Run backend with --spring.jpa.show-sql=true and call GET /api/orders; Hibernate logs 82 SELECT statements (1 for orders, 20 distinct customer lookups, and 61 per-order order_items queries)."
+  root_cause: "OrderService.listOrders queries customerRepository.findById and orderItemRepository.findByOrderIdOrderByIdAsc inside the per-order loop."
+  expected_fix: "Batch-load customers via findAllById(customerIds) and order items via findByOrderIdIn(orderIds) before looping."
+  hints:
+    - "Enable spring.jpa.show-sql=true and hit GET /api/orders."
+    - "Inspect the loop inside OrderService.listOrders."
+    - "Collect customerIds and orderIds first, fetch them in 2 batch queries, and map them in memory."
+
+- id: D-012
+  ticket: reserve
+  category: security
+  difficulty: 1
+  files:
+    - acme-orders/backend/src/main/resources/application.yml
+  symptom: "A hard-coded fake webhook secret is committed in application.yml."
+  repro: "Inspect acme-orders/backend/src/main/resources/application.yml under acme.payments.webhook-secret."
+  root_cause: "Literal secret value whsec_acme_local_0000000000000000000000000000fake checked into version control."
+  expected_fix: "Read the secret from an environment variable placeholder (e.g. ${PAYMENT_WEBHOOK_SECRET:}) with no committed secret value."
+  hints:
+    - "Review config files in backend/src/main/resources/ for credential-like values."
+    - "Check acme.payments.webhook-secret in application.yml."
+    - "Replace the hard-coded string with ${PAYMENT_WEBHOOK_SECRET:} and document it as a runtime env var."
+
+- id: D-013
+  ticket: reserve
+  category: security
+  difficulty: 2
+  files:
+    - acme-orders/backend/src/main/java/com/acme/orders/customer/CustomerService.java
+  symptom: "GET /api/customers/search is vulnerable to SQL injection."
+  repro: "GET /api/customers/search?name=' OR '1'='1 (URL-encoded) returns all 20 customers instead of 0 matches."
+  root_cause: "CustomerService.searchByName builds a native SQL query by concatenating user input directly into the LIKE string."
+  expected_fix: "Use the parameterized Spring Data repository method customerRepository.findByNameContainingIgnoreCaseOrderByNameAsc(term) (or bound query parameters)."
+  hints:
+    - "Test /api/customers/search with a single quote in the name query parameter."
+    - "Inspect CustomerService.searchByName."
+    - "Replace entityManager.createNativeQuery string concatenation with customerRepository.findByNameContainingIgnoreCaseOrderByNameAsc(term)."
+
+- id: D-014
+  ticket: reserve
+  category: bug
+  difficulty: 4
+  files:
+    - acme-orders/backend/src/main/java/com/acme/orders/order/OrderService.java
+  symptom: "Concurrent POST /api/orders/{id}/place requests oversell inventory (lost update)."
+  repro: "Create a product with stockQty=5 and 6 DRAFT orders each requesting quantity=4. Send all 6 POST /api/orders/{id}/place calls concurrently via Promise.all: all 6 return HTTP 200 (24 units sold from 5 in stock) and stockQty ends at 1."
+  root_cause: "OrderService.lockProductsInOrder calls productRepository.findById instead of productRepository.findByIdForUpdate (pessimistic write lock), allowing concurrent transactions to read stale stockQty and overwrite each other."
+  expected_fix: "Use productRepository.findByIdForUpdate(productId) in ascending productId order (or atomic conditional UPDATE ... WHERE stock_qty >= :qty) and add a concurrency test."
+  hints:
+    - "Try firing parallel place requests for the same limited-stock product."
+    - "Look at OrderService.lockProductsInOrder and compare with methods on ProductRepository."
+    - "Replace findById with the existing @Lock(LockModeType.PESSIMISTIC_WRITE) findByIdForUpdate method."
+
+- id: D-015
+  ticket: reserve
+  category: bug
+  difficulty: 1
+  files:
+    - acme-orders/frontend/src/pages/OrdersPage.tsx
+  symptom: "The Orders list table displays raw UTC ISO-8601 timestamps instead of Asia/Kuala_Lumpur (MYT) local time."
+  repro: "Open /orders in the browser: the Created column displays values like 2026-10-31T16:15:00Z instead of 01 Nov 2026, 00:15 MYT."
+  root_cause: "OrdersPage renders order.createdAt directly without calling formatMytDateTime."
+  expected_fix: "Import and use formatMytDateTime(order.createdAt) in OrdersPage.tsx, update the column header to Created (MYT), and update OrdersPage.test.tsx."
+  hints:
+    - "Compare timestamp display on the Orders list page with the Order Detail page."
+    - "Check src/utils/format.ts for an existing helper."
+    - "Use formatMytDateTime(order.createdAt) in OrdersPage.tsx."
