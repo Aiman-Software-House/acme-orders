@@ -20,5 +20,3 @@ acme:
     rate: 0.08
   cors:
     allowed-origins: http://localhost:5173
-  payments:
-    webhook-secret: whsec_acme_local_0000000000000000000000000000fake

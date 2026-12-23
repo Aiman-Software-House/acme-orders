@@ -37,7 +37,6 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import org.apache.commons.text.WordUtils;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -94,7 +93,7 @@ public class OrderService {
     List<PreparedLine> lines = new ArrayList<>();
     for (OrderItemRequest itemReq : request.items()) {
       if (itemReq.quantity() == null || itemReq.quantity() <= 0) {
-        throw new IllegalArgumentException("Invalid quantity: " + itemReq.quantity());
+        throw new BadRequestException("Quantity must be at least 1");
       }
       Product product =
           productRepository
@@ -108,18 +107,9 @@ public class OrderService {
       lines.add(new PreparedLine(product, itemReq.quantity(), unitPrice));
     }
 
-    double taxRate = resolveTaxRate().doubleValue();
-    double rawSubtotal = 0.0;
-    double rawTax = 0.0;
-    for (PreparedLine line : lines) {
-      double lineSubtotal = roundDouble(line.unitPrice().doubleValue() * line.quantity());
-      double lineTax = roundDouble(lineSubtotal * taxRate);
-      rawSubtotal += lineSubtotal;
-      rawTax += lineTax;
-    }
-    BigDecimal subtotal =
-        BigDecimal.valueOf(roundDouble(rawSubtotal)).setScale(2, RoundingMode.HALF_UP);
-    BigDecimal tax = BigDecimal.valueOf(roundDouble(rawTax)).setScale(2, RoundingMode.HALF_UP);
+    BigDecimal subtotal = calculateSubtotal(lines);
+    BigDecimal taxRate = resolveTaxRate();
+    BigDecimal tax = calculateTax(subtotal, taxRate);
     BigDecimal total = calculateTotal(subtotal, tax);
 
     Instant now = clock.instant();
@@ -167,17 +157,22 @@ public class OrderService {
       return List.of();
     }
 
+    Set<Long> customerIds = orders.stream().map(Order::getCustomerId).collect(Collectors.toSet());
+    Map<Long, Customer> customersById =
+        customerRepository.findAllById(customerIds).stream()
+            .collect(Collectors.toMap(Customer::getId, Function.identity()));
+
+    List<Long> orderIds = orders.stream().map(Order::getId).toList();
+    Map<Long, Integer> itemCountsByOrderId = new HashMap<>();
+    for (OrderItem item : orderItemRepository.findByOrderIdIn(orderIds)) {
+      itemCountsByOrderId.merge(item.getOrderId(), item.getQuantity(), Integer::sum);
+    }
+
     List<OrderSummaryItemResponse> responses = new ArrayList<>(orders.size());
     for (Order order : orders) {
-      String customerName =
-          customerRepository
-              .findById(order.getCustomerId())
-              .map(Customer::getName)
-              .orElse("Unknown");
-      int itemCount =
-          orderItemRepository.findByOrderIdOrderByIdAsc(order.getId()).stream()
-              .mapToInt(OrderItem::getQuantity)
-              .sum();
+      Customer customer = customersById.get(order.getCustomerId());
+      String customerName = customer != null ? customer.getName() : "Unknown";
+      int itemCount = itemCountsByOrderId.getOrDefault(order.getId(), 0);
       responses.add(
           new OrderSummaryItemResponse(
               order.getId(),
@@ -296,7 +291,12 @@ public class OrderService {
 
   @Transactional(readOnly = true)
   public DailySummaryResponse getDailySummary(LocalDate date) {
-    List<Order> orders = orderRepository.findByOrderDate(date);
+    ZonedDateTime startOfDay = date.atStartOfDay(TimeConfig.BUSINESS_ZONE);
+    ZonedDateTime nextDayStart = date.plusDays(1).atStartOfDay(TimeConfig.BUSINESS_ZONE);
+
+    List<Order> orders =
+        orderRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+            startOfDay.toInstant(), nextDayStart.toInstant());
 
     BigDecimal totalAmount = BigDecimal.ZERO;
     Map<OrderStatus, Long> countsByStatus = new EnumMap<>(OrderStatus.class);
@@ -330,13 +330,15 @@ public class OrderService {
     sb.append("                 OFFICIAL RECEIPT\n");
     sb.append(RECEIPT_DOUBLE_DIVIDER).append('\n');
     sb.append(String.format("Order ID : #%d%n", detail.id()));
-    sb.append(String.format("Status   : %s%n", WordUtils.capitalizeFully(detail.status().name())));
+    sb.append(String.format("Status   : %s%n", detail.status()));
     sb.append(String.format("Date     : %s%n", RECEIPT_DATE_FORMAT.format(createdMyt)));
     sb.append(RECEIPT_DIVIDER).append('\n');
     sb.append(String.format("Customer : %s%n", detail.customerName()));
     sb.append(String.format("Email    : %s%n", detail.customerEmail()));
     String phoneDisplay =
-        detail.customerPhone().trim().isEmpty() ? "-" : detail.customerPhone().trim();
+        detail.customerPhone() == null || detail.customerPhone().isBlank()
+            ? "-"
+            : detail.customerPhone();
     sb.append(String.format("Phone    : %s%n", phoneDisplay));
     sb.append(RECEIPT_DIVIDER).append('\n');
     sb.append(String.format("%-24s %4s %8s %9s%n", "Item", "Qty", "Price", "Total"));
@@ -462,7 +464,7 @@ public class OrderService {
     for (Long productId : sortedIds) {
       Product product =
           productRepository
-              .findById(productId)
+              .findByIdForUpdate(productId)
               .orElseThrow(() -> new NotFoundException("Product not found: " + productId));
       locked.put(productId, product);
     }
@@ -476,8 +478,17 @@ public class OrderService {
     return acmeProperties.tax().rate();
   }
 
-  private double roundDouble(double value) {
-    return Math.round(value * 100.0) / 100.0;
+  private BigDecimal calculateSubtotal(List<PreparedLine> lines) {
+    BigDecimal subtotal = BigDecimal.ZERO;
+    for (PreparedLine line : lines) {
+      BigDecimal lineAmount = line.unitPrice().multiply(BigDecimal.valueOf(line.quantity()));
+      subtotal = subtotal.add(lineAmount);
+    }
+    return scaleMoney(subtotal);
+  }
+
+  private BigDecimal calculateTax(BigDecimal subtotal, BigDecimal taxRate) {
+    return scaleMoney(subtotal.multiply(taxRate));
   }
 
   private BigDecimal calculateTotal(BigDecimal subtotal, BigDecimal tax) {

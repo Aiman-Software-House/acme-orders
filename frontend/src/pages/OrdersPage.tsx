@@ -3,7 +3,12 @@ import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import type { DailySummary, OrderStatus, OrderSummaryItem } from '../api/types';
 import { StatusBadge } from '../components/StatusBadge';
-import { formatMyr, mytDateEndToUtcIso, mytDateStartToUtcIso } from '../utils/format';
+import {
+  formatMyr,
+  formatMytDateTime,
+  mytDateEndToUtcIso,
+  mytDateStartToUtcIso,
+} from '../utils/format';
 
 const ORDER_STATUSES: OrderStatus[] = [
   'DRAFT',
@@ -67,7 +72,7 @@ export function OrdersPage() {
       <div className="page-header">
         <div>
           <h1>Orders</h1>
-          <p className="page-subtitle">Recent customer orders and statuses</p>
+          <p className="page-subtitle">All timestamps displayed in Asia/Kuala_Lumpur (MYT)</p>
         </div>
         <Link className="btn btn-primary" to="/orders/new">
           New Order
@@ -155,7 +160,7 @@ export function OrdersPage() {
                   <th className="num">Subtotal</th>
                   <th className="num">Tax</th>
                   <th className="num">Total</th>
-                  <th>Created</th>
+                  <th>Created (MYT)</th>
                 </tr>
               </thead>
               <tbody>
@@ -172,7 +177,7 @@ export function OrdersPage() {
                     <td className="num">{formatMyr(order.subtotal)}</td>
                     <td className="num">{formatMyr(order.tax)}</td>
                     <td className="num">{formatMyr(order.total)}</td>
-                    <td>{order.createdAt}</td>
+                    <td>{formatMytDateTime(order.createdAt)}</td>
                   </tr>
                 ))}
               </tbody>

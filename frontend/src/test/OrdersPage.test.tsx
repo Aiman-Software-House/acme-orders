@@ -37,7 +37,8 @@ describe('OrdersPage', () => {
     const row = orderLink.closest('tr')!;
     expect(within(row).getByText('Aiman Hakim')).toBeInTheDocument();
     expect(within(row).getByText('PAID')).toBeInTheDocument();
-    expect(within(row).getByText('2026-10-31T16:15:00Z')).toBeInTheDocument();
+    // 2026-10-31T16:15:00Z is 2026-11-01 00:15 MYT
+    expect(within(row).getByText(/01 Nov 2026.*00:15 MYT/)).toBeInTheDocument();
   });
 
   it('refetches orders when filtering by status', async () => {
