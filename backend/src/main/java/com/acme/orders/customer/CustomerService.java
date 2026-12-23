@@ -4,6 +4,7 @@ import com.acme.orders.common.ConflictException;
 import com.acme.orders.common.NotFoundException;
 import com.acme.orders.customer.CustomerDtos.CreateCustomerRequest;
 import com.acme.orders.customer.CustomerDtos.CustomerResponse;
+import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -13,10 +14,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class CustomerService {
 
   private final CustomerRepository customerRepository;
+  private final EntityManager entityManager;
   private final Clock clock;
 
-  public CustomerService(CustomerRepository customerRepository, Clock clock) {
+  public CustomerService(
+      CustomerRepository customerRepository, EntityManager entityManager, Clock clock) {
     this.customerRepository = customerRepository;
+    this.entityManager = entityManager;
     this.clock = clock;
   }
 
@@ -40,14 +44,18 @@ public class CustomerService {
   }
 
   @Transactional(readOnly = true)
+  @SuppressWarnings("unchecked")
   public List<CustomerResponse> searchByName(String name) {
     String term = name == null ? "" : name.trim();
     if (term.isEmpty()) {
       return listAll();
     }
-    return customerRepository.findByNameContainingIgnoreCaseOrderByNameAsc(term).stream()
-        .map(CustomerResponse::from)
-        .toList();
+    String sql =
+        "SELECT id, name, email, phone, created_at FROM customers WHERE LOWER(name) LIKE '%"
+            + term.toLowerCase()
+            + "%' ORDER BY name ASC";
+    List<Customer> matches = entityManager.createNativeQuery(sql, Customer.class).getResultList();
+    return matches.stream().map(CustomerResponse::from).toList();
   }
 
   @Transactional

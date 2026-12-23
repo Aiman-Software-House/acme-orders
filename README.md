@@ -13,25 +13,13 @@ Malaysian-flavoured order and payment management system built with Spring Boot 4
 
 | Service | Host Port | URL / Connection |
 |---|---|---|
-| PostgreSQL 17 | `5433` | `jdbc:postgresql://localhost:5433/acme` |
+| PostgreSQL 17 | `5432` | `jdbc:postgresql://localhost:5432/acme` |
 | Backend API | `8080` | `http://localhost:8080/api` (Swagger UI: `/swagger-ui.html`, Health: `/actuator/health`) |
 | Frontend UI | `5173` | `http://localhost:5173` |
 
 ## Local Setup
 
 ### 1. Configure JDK 21 (per-session only)
-
-Copy the example file and set `$env:ACME_JDK21_HOME` to your JDK 21 directory:
-
-```powershell
-Copy-Item scripts\local.ps1.example scripts\local.ps1
-```
-
-Edit `scripts\local.ps1` (gitignored), for example:
-
-```powershell
-$env:ACME_JDK21_HOME = "C:\Program Files\Eclipse Adoptium\jdk-21"
-```
 
 Activate JDK 21 in the current PowerShell session:
 
@@ -42,7 +30,7 @@ Activate JDK 21 in the current PowerShell session:
 ### 2. Start PostgreSQL
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\dev-up.ps1
+powershell -ExecutionPolicy Bypass -File scripts\start-db.ps1
 ```
 
 This starts `acme-db` (`postgres:17`) on `localhost:5433` (`acme` / `acme_dev_password`) and waits until the healthcheck reports `healthy`.

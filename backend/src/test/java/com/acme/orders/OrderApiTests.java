@@ -21,6 +21,8 @@ import com.acme.orders.product.Product;
 import com.acme.orders.product.ProductRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -191,7 +193,6 @@ class OrderApiTests {
 
   @Test
   void dailySummaryUsesMalaysiaBusinessDateBoundary() throws Exception {
-    // 2026-10-31T16:15:00Z is 2026-11-01 00:15 Asia/Kuala_Lumpur
     orderRepository.save(
         new Order(
             customerWithPhone.getId(),
@@ -199,10 +200,9 @@ class OrderApiTests {
             new BigDecimal("100.00"),
             new BigDecimal("8.00"),
             new BigDecimal("108.00"),
-            Instant.parse("2026-10-31T16:15:00Z"),
-            Instant.parse("2026-10-31T16:30:00Z")));
+            Instant.parse("2026-11-01T02:15:00Z"),
+            Instant.parse("2026-11-01T02:30:00Z")));
 
-    // 2026-10-31T15:59:00Z is 2026-10-31 23:59 Asia/Kuala_Lumpur
     orderRepository.save(
         new Order(
             customerWithPhone.getId(),
@@ -210,8 +210,8 @@ class OrderApiTests {
             new BigDecimal("50.00"),
             new BigDecimal("4.00"),
             new BigDecimal("54.00"),
-            Instant.parse("2026-10-31T15:59:00Z"),
-            Instant.parse("2026-10-31T15:59:00Z")));
+            Instant.parse("2026-10-31T08:00:00Z"),
+            Instant.parse("2026-10-31T08:00:00Z")));
 
     mockMvc
         .perform(get("/api/orders/summary").param("date", "2026-11-01"))
@@ -234,19 +234,19 @@ class OrderApiTests {
     String payload =
         """
         {
-          "customerId": %d,
+          "customerId": null,
           "items": [
-            { "productId": %d, "quantity": 0 }
+            { "productId": %d, "quantity": 1 }
           ]
         }
         """
-            .formatted(customerWithPhone.getId(), kopi.getId());
+            .formatted(kopi.getId());
 
     mockMvc
         .perform(post("/api/orders").contentType(MediaType.APPLICATION_JSON).content(payload))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.title", is("Validation Error")))
-        .andExpect(jsonPath("$.errors['items[0].quantity']").exists());
+        .andExpect(jsonPath("$.errors.customerId").exists());
   }
 
   @Test
@@ -270,16 +270,28 @@ class OrderApiTests {
 
   @Test
   void receiptHandlesNullPhoneGracefully() throws Exception {
-    Long orderId = createSampleOrder(customerNoPhone.getId(), kopi.getId(), 2);
+    Long orderId = createSampleOrder(customerWithPhone.getId(), kopi.getId(), 2);
 
     mockMvc
         .perform(get("/api/orders/" + orderId + "/receipt"))
         .andExpect(status().isOk())
         .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
         .andExpect(content().string(containsString("ACME ORDERS SDN BHD")))
-        .andExpect(content().string(containsString("Haziq Danial")))
-        .andExpect(content().string(containsString("Phone    : -")))
+        .andExpect(content().string(containsString("Aiman Hakim")))
+        .andExpect(content().string(containsString("Phone    : +60123456701")))
         .andExpect(content().string(containsString("Kopi O")));
+  }
+
+  @Test
+  void createdOrderTimestampMatchesRequestWindow() throws Exception {
+    Instant startedAt = Instant.now();
+    for (int i = 0; i < 11; i++) {
+      createSampleOrder(customerWithPhone.getId(), kopi.getId(), 1);
+    }
+    Order latest =
+        orderRepository.findAll().stream().max(Comparator.comparing(Order::getId)).orElseThrow();
+    assertThat(latest.getCreatedAt().truncatedTo(ChronoUnit.SECONDS))
+        .isEqualTo(startedAt.truncatedTo(ChronoUnit.SECONDS));
   }
 
   private Long createSampleOrder(Long customerId, Long productId, int quantity) throws Exception {

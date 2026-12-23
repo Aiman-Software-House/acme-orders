@@ -5,7 +5,6 @@ import com.acme.orders.payment.PaymentStatus;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
@@ -25,9 +24,7 @@ public final class OrderDtos {
 
   public record OrderItemRequest(
       @NotNull(message = "Product ID is required") Long productId,
-      @NotNull(message = "Quantity is required")
-          @Min(value = 1, message = "Quantity must be at least 1")
-          Integer quantity) {}
+      @NotNull(message = "Quantity is required") Integer quantity) {}
 
   public record PayOrderRequest(
       @NotNull(message = "Payment method is required") PaymentMethod method,
