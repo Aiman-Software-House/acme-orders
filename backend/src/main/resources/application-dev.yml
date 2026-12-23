@@ -1,0 +1,7 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5433/acme
+    username: acme
+    password: ${DB_PASSWORD:acme_dev_password}
+  flyway:
+    locations: classpath:db/migration,classpath:db/dev

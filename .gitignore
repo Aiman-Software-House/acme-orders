@@ -1,0 +1,20 @@
+# Local session config (JDK 21 path etc.)
+scripts/local.ps1
+
+# Java / Maven
+backend/target/
+*.log
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+frontend/coverage/
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

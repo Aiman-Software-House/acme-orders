@@ -1,0 +1,2 @@
+# Copy this file to scripts\local.ps1 (gitignored) and set the path to your JDK 21 installation.
+$env:ACME_JDK21_HOME = "C:\Path\To\jdk-21"

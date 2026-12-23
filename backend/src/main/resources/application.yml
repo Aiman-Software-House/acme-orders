@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: acme-orders
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+acme:
+  tax:
+    rate: 0.08
+  cors:
+    allowed-origins: http://localhost:5173
