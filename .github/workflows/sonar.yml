@@ -1,20 +1,20 @@
-name: SonarCloud Scan
+name: SonarQube Cloud Scan
 
-# Disabled for automatic runs until SonarCloud is configured.
-# To enable:
-# 1. Create a project on SonarCloud and update sonar-project.properties.
-# 2. Add the SONAR_TOKEN secret in GitHub repository Settings -> Secrets and variables -> Actions.
-# 3. Uncomment the push / pull_request triggers below if you want automatic scans.
+# Configured for SonarQube Cloud with GitHub Actions.
+# See sim-engine/docs/SETUP.md for required secret (SONAR_TOKEN) and variables
+# (SONAR_ORGANIZATION, SONAR_PROJECT_KEY).
 on:
+  push:
+    branches:
+      - main
+  pull_request:
   workflow_dispatch:
-  # push:
-  #   branches: [main]
-  # pull_request:
 
 jobs:
   sonar:
-    name: Sonar Scan
+    name: SonarQube Cloud Scan
     runs-on: ubuntu-latest
+    if: ${{ vars.SONAR_PROJECT_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,11 +27,28 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: Compile backend
+      - name: Verify backend and generate JaCoCo report
         working-directory: backend
-        run: chmod +x mvnw && ./mvnw -B test-compile
+        run: chmod +x mvnw && ./mvnw -B verify
 
-      - name: Run SonarCloud Scan
-        uses: SonarSource/sonarqube-scan-action@v5
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies and generate coverage
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run test:coverage
+
+      - name: Run SonarQube Cloud Scan
+        uses: SonarSource/sonarqube-scan-action@v7
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
