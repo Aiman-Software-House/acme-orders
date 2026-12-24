@@ -7,6 +7,8 @@
   --muted: #5a6678;
   --primary: #0f766e;
   --primary-hover: #115e59;
+  --primary-bg: #f0fdfa;
+  --primary-focus: #99f6e4;
   --danger: #b91c1c;
   --danger-bg: #fef2f2;
   --danger-border: #fecaca;
@@ -94,7 +96,7 @@ a:hover {
 }
 
 .nav-link.active {
-  background: #eff6ff;
+  background: var(--primary-bg);
   color: var(--primary);
 }
 
@@ -167,7 +169,7 @@ a:hover {
 
 .field input:focus,
 .field select:focus {
-  outline: 2px solid #bfdbfe;
+  outline: 2px solid var(--primary-focus);
   border-color: var(--primary);
 }
 
